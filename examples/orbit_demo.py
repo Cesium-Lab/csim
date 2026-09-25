@@ -37,7 +37,7 @@ if __name__ == "__main__":
     dt = 0.1
     t0 = 0.0
     T = 2 * np.pi * np.sqrt(a**3 / MU_EARTH)
-    n_periods = 10
+    n_periods = 1
     n_steps = int(n_periods * T / dt)
 
     print("Simulating a Molniya-like orbit around Earth:")

@@ -9,6 +9,7 @@ from .transformations import (
     surface_lla_to_ecef,
     calc_dcm_rsw_eci,
     calc_dcm_eci_ecef,
+    ecef_to_eci,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "surface_lla_to_ecef",
     "calc_dcm_rsw_eci",
     "calc_dcm_eci_ecef",
+    "ecef_to_eci",
 ]

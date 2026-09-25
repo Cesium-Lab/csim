@@ -3,7 +3,7 @@
 import numpy as np
 from numpy.linalg import norm
 
-from ..world import R_EARTH, R_EARTH_POLAR, ECC_EARTH
+from ..world import R_EARTH, R_EARTH_POLAR, ECC_EARTH, W_EARTH
 from ..constants import DEG_TO_RAD, SEC_TO_DAY, ARCSEC_TO_RAD
 from .time import jd_to_julian_centuries
 from .CIP.parse import import_table, get_summation
@@ -36,7 +36,7 @@ def surface_lla_to_ecef(lat_deg: float, lon_deg: float, alt_m=0):
     C = R_EARTH / denom
     S = C * (1 - ECC_EARTH**2)
 
-    # Site coordinates [km]
+    # Site coordinates [m]
     r_horizontal = (C + alt_m) * cos_lat
     r_vertical = (S + alt_m) * sin_lat
 
@@ -121,7 +121,7 @@ def r_to_surface_lla(r_ecef: np.ndarray):
 
 
 def calc_dcm_rsw_eci(r_eci: np.ndarray, v_eci: np.ndarray) -> np.ndarray:
-    """Radial/along-track/cross-track (RSW) frame DCM (ECI -> RSW):
+    """Radial/(generally) along-track/(generally) cross-track (RSW) frame DCM (ECI -> RSW):
     `r_rsw = calc_dcm_rsw_eci(r_eci, v_eci) @ r_eci`
 
     Rows are the RSW basis vectors `[r_hat, s_hat, w_hat]`, each expressed in ECI. \\
@@ -143,6 +143,12 @@ def calc_dcm_rsw_eci(r_eci: np.ndarray, v_eci: np.ndarray) -> np.ndarray:
 
     return dcm_rsw_eci
 
+################################################################################
+#               Relative Motion
+################################################################################
+
+
+# TODO: RELATIVE MOTION
 
 ################################################################################
 #               ITRF <--> GCRS
@@ -402,7 +408,8 @@ def calc_dcm_eci_ecef(
 
     Single-matrix convenience wrapper around `itrf_to_gcrs_matrices` (`PN @ R @ W`) for
     when you just want to transform a position and don't need the individual PN/R/W
-    matrices (e.g. for velocity, which needs `R` separately -- see `calc_v_tirs`).
+    matrices. For velocity, see `calc_v_eci_ecef` instead -- unlike position, velocity
+    needs the Earth-rotation cross term through the `R` step, so it isn't a plain DCM.
 
     - Obtain xp, yp, deltaUT1_s, dX, and dY from EOP data.
 
@@ -441,7 +448,66 @@ def calc_v_tirs(
     return R @ (v_tirs + np.cross(w_earth_tirs, r_tirs))
 
 
-# TODO: ECI ECEF
+def ecef_to_eci(
+    r_ecef: np.ndarray,
+    v_ecef: np.ndarray,
+    xp: float,
+    yp: float,
+    jd_utc: float,
+    a_ecef: np.ndarray = None,
+    dX: float = 0,
+    dY: float = 0,
+    deltaUT1_s: float = 0,
+    deltaAT_s: float = 37,
+    w_earth: float = W_EARTH,
+):
+    """Full ITRF (ECEF) -> GCRS (ECI) state transform: position, velocity, and (if
+    `a_ecef` is given) acceleration, computing PN/R/W once and reusing them for all
+    three. Matches Vallado's `ecef2eci` (4e p. 223-229). Position is a plain DCM
+    multiply, but velocity and acceleration pick up extra terms from Earth's rotation
+    through the sidereal-rotation (`R`) step (see `calc_v_tirs`). Polar-motion (`W`)
+    and precession-nutation (`PN`) rates are neglected, matching the rest of this module.
+
+    Args:
+        r_ecef (np.ndarray): Position in ITRF (ECEF) [m] or [km]
+        v_ecef (np.ndarray): Velocity in ITRF (ECEF), same units/time-base as `r_ecef`
+        xp (float): Polar x coord. of polar motion of CIP in ITRS [rad]
+        yp (float): Polar y coord. of polar motion of CIP in ITRS [rad]
+        jd_utc (float): Julian date (UTC)
+        a_ecef (np.ndarray, optional): Acceleration in ITRF (ECEF). If given, `a_eci` is
+            also computed and returned; otherwise it's omitted.
+        dX (float): X correction (from EOP) Defaults to 0.
+        dY (float): Y correction (from EOP) Defaults to 0.
+        deltaUT1_s (float): UTC to UT1 offset [s] Defaults to 0.
+        deltaAT_s (float): UTC to TAI offset [s] Defaults to 37 as of 2026-07-19.
+        w_earth (float, optional): Earth's rotation rate [rad/s]. Defaults to `W_EARTH`.
+
+    Returns:
+        tuple: (`r_eci`, `v_eci`) if `a_ecef` is None, else (`r_eci`, `v_eci`, `a_eci`)
+    """
+    PN, R, W = itrf_to_gcrs_matrices(xp, yp, jd_utc, dX, dY, deltaUT1_s, deltaAT_s)
+    w_earth_tirs = np.array([0, 0, w_earth])
+
+    r_tirs = W @ r_ecef
+    v_tirs = W @ v_ecef
+
+    r_eci = PN @ R @ r_tirs
+    v_eci = PN @ calc_v_tirs(R, v_tirs, w_earth_tirs, r_tirs)
+
+    if a_ecef is None:
+        return r_eci, v_eci
+
+    a_tirs = W @ a_ecef
+    a_cirs = R @ (
+        a_tirs
+        + np.cross(w_earth_tirs, np.cross(w_earth_tirs, r_tirs))
+        + 2.0 * np.cross(w_earth_tirs, v_tirs)
+    )
+    a_eci = PN @ a_cirs
+
+    return r_eci, v_eci, a_eci
+
+# TODO: add EOP
 
 # TODO: RAZEL
 

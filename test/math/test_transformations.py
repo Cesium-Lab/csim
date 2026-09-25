@@ -222,4 +222,68 @@ def test_vallado_full_itrf():
     assert np.allclose(C @ r_itrf, expected, rtol=1e-4)
 
 
-# TODO: velocity and acceleration
+def test_ecef_to_eci_position_and_velocity():
+    """Vallado 4e Example 3-14 p. 220 -- same setup as test_vallado_full_itrf, plus
+    velocity. Position is checked against the book value directly; velocity is
+    checked against calc_v_tirs (already validated against the book in
+    test_vallado_itrf_R_vel) composed with the same PN/R/W ecef_to_eci computes
+    internally, since the book doesn't give an ITRF velocity to start from directly."""
+    r_itrf = np.array([-1033.479383, 7901.2952754, 6380.3565958])
+    r_tirs = np.array([-1033.4750312, 7901.3055856, 6380.3445327])  # book value, W @ r_itrf
+    v_tirs = np.array([-3.22563652, -2.87245145, 5.531924446])  # book value (post-W)
+    expected_r_eci = np.array([5102.508959, 6123.011403, 6378.136925])
+
+    jd = greg_to_jd(2004, 4, 6, 7, 51, 28.386009)
+    xp = -0.140682 * ARCSEC_TO_RAD
+    yp = 0.333309 * ARCSEC_TO_RAD
+    dX = -0.000205 * ARCSEC_TO_RAD
+    dY = -0.000136 * ARCSEC_TO_RAD
+    dUT1 = 0.4399619
+    dAT = 32
+
+    PN, R, W = Trans.itrf_to_gcrs_matrices(xp, yp, jd, dX, dY, dUT1, dAT)
+    v_itrf = W.T @ v_tirs  # invert the (already-validated) W to recover v_itrf
+
+    r_eci, v_eci = Trans.ecef_to_eci(
+        r_itrf, v_itrf, xp, yp, jd, dX=dX, dY=dY, deltaUT1_s=dUT1, deltaAT_s=dAT
+    )
+
+    assert np.allclose(r_eci, expected_r_eci, rtol=1e-4)
+
+    v_eci_expected = PN @ Trans.calc_v_tirs(R, v_tirs, np.array([0, 0, W_EARTH]), r_tirs)
+    assert np.allclose(v_eci, v_eci_expected, rtol=1e-6)
+
+
+def test_ecef_to_eci_omits_acceleration_by_default():
+    r_itrf = np.array([-1033.479383, 7901.2952754, 6380.3565958])
+    v_itrf = np.array([-3.225636520, -2.872451450, 5.531924446])
+    jd = greg_to_jd(2004, 4, 6, 7, 51, 28.386009)
+    xp = -0.140682 * ARCSEC_TO_RAD
+    yp = 0.333309 * ARCSEC_TO_RAD
+
+    result = Trans.ecef_to_eci(r_itrf, v_itrf, xp, yp, jd)
+    assert len(result) == 2
+
+
+def test_ecef_to_eci_acceleration_reduces_to_dcm_when_earth_static():
+    """With w_earth=0, the Coriolis/centripetal terms vanish identically, so the
+    acceleration transform should reduce to the plain position DCM
+    (calc_dcm_eci_ecef) -- an invariant independent of any book reference value."""
+    r_itrf = np.array([-1033.479383, 7901.2952754, 6380.3565958])
+    v_itrf = np.array([-3.225636520, -2.872451450, 5.531924446])
+    a_itrf = np.array([0.001, -0.002, 0.0005])
+    jd = greg_to_jd(2004, 4, 6, 7, 51, 28.386009)
+    xp = -0.140682 * ARCSEC_TO_RAD
+    yp = 0.333309 * ARCSEC_TO_RAD
+    dX = -0.000205 * ARCSEC_TO_RAD
+    dY = -0.000136 * ARCSEC_TO_RAD
+
+    r_eci, v_eci, a_eci = Trans.ecef_to_eci(
+        r_itrf, v_itrf, xp, yp, jd, a_ecef=a_itrf, dX=dX, dY=dY, w_earth=0.0
+    )
+
+    C = Trans.calc_dcm_eci_ecef(xp, yp, jd, dX, dY)
+    assert np.allclose(a_eci, C @ a_itrf)
+
+
+# TODO: velocity and acceleration for surface_lla_to_ecef / r_to_surface_lla
