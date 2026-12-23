@@ -1,9 +1,29 @@
 # csim
 
+Simulation runtime for Cesium Lab: a generic fixed-step `Simulator` plus
+spacecraft entities (`Spacecraft`, `Propulsion`).
 
-Simulator
-- Cool part is having different simulators for different environments (rocket/drone, orbits)
+## Python: `cesium-sim` → `cesium.sim`
 
+```
+python/src/cesium/sim/
+  simulator.py        Simulator (RK4 stepping via cesium.core)
+  entities/           Spacecraft, Propulsion (use cesium.gnc orbital/world models)
+python/tests/
+```
+
+`cesium` is a PEP 420 namespace package; there is no `cesium/__init__.py`.
+Depends on `cesium-core` and `cesium-gnc` (gnc must never import `cesium.sim`).
+
+```sh
+# from the directory containing core/, gnc/, csim/
+python -m pip install -e ./core/python -e ./gnc/python -e "./csim/python[dev]"
+python -m pytest csim/python
+ruff check csim/python && ruff format --check csim/python
+```
+
+Migrated from `Cesium-Lab/gnc` (`py-gnc/csim`, NumPy). The earlier JAX
+implementation was removed; it remains in this repo's history.
 
 # Planning
 Outline of sim modules
@@ -73,22 +93,4 @@ Things to keep in mind when designing
     - elevation = f(azimuth) 
   - Ground track over real map
 
-
-
-
-
-# Commands
-```bash
-ruff check .
-ruff check . --fix
-
-ruff format .
-ruff format
-
-pytest -m "not slow"
-
-
-```
-
 # Ideas
-
